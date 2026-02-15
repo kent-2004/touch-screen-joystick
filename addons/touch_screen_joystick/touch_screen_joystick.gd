@@ -1,4 +1,4 @@
-## Responsive joystick control tool for your 
+## Responsive joystick control tool for your
 ## Godot mobile games. It triggers input actions
 ## base on your touch and drag inputs.
 
@@ -8,14 +8,14 @@ extends Control
 class_name TouchScreenJoystick
 
 ## Enable Anti-aliasing for drawing
-@export var antialiased : bool = false : 
+@export var antialiased : bool = false :
 	set(b):
 		antialiased = b
 		queue_redraw()
 
-## Deadzone size 
+## Deadzone size
 @export_range(0, 9999, 0.1, "hide_slider")
-var deadzone : float= 25.0 : 
+var deadzone : float= 25.0 :
 	set(n):
 		deadzone = n
 		queue_redraw()
@@ -49,7 +49,7 @@ var knob_radius : float = 45.0 :
 	set(value):
 		base_texture = value
 		queue_redraw()
-## Texture scale for base 
+## Texture scale for base
 @export var base_scale : Vector2 = Vector2.ONE :
 	set(value):
 		base_scale = value
@@ -84,6 +84,14 @@ var thickness := 3.0 :
 	set(value):
 		thickness = value
 		queue_redraw()
+
+@export_group("Joystick Mode")
+## Joystick operating mode
+enum JoystickMode {
+	FIXED,   ## Fixed position on screen
+	DYNAMIC, ## Appears at touch location
+}
+@export var joystick_mode : JoystickMode = JoystickMode.FIXED
 
 @export_group("Input Actions")
 ## Enable input actions
@@ -130,14 +138,23 @@ var is_pressing : bool
 ## that is currently touching the joystick
 var event_index : int = -1
 
+func _ready() -> void:
+	if Engine.is_editor_hint():
+		return
+	add_to_group("joystick")
+	if joystick_mode == JoystickMode.DYNAMIC:
+		size = Vector2(base_radius, base_radius) * 2
+		visible = false
+	reset_knob()
+
 func _draw() -> void:
 	if not is_pressing : reset_knob()
-	
+
 	if not use_textures:
 		draw_default_joystick()
 	else:
 		draw_texture_joystick()
-	
+
 	if show_debug : draw_debug()
 
 ## Draws the joystick
@@ -145,7 +162,7 @@ func draw_default_joystick() -> void:
 	# Base
 	draw_circle(size / 2.0, base_radius, back_color)
 	draw_circle(size / 2.0, base_radius, color, false, thickness, antialiased)
-	
+
 	# Knob
 	draw_circle(knob_position, knob_radius, color, true, -1.0, antialiased)
 
@@ -155,8 +172,8 @@ func draw_texture_joystick() -> void:
 	if base_texture:
 		var base_size := base_texture.get_size() * base_scale
 		draw_texture_rect(base_texture, Rect2(size / 2.0 - (base_size / 2.0), base_size), false)
-		
-	
+
+
 	# Knob
 	if knob_texture:
 		var knob_size := knob_texture.get_size() * knob_scale
@@ -168,35 +185,48 @@ func draw_debug() -> void:
 	draw_circle(size / 2.0, base_radius, base_debug_color, false, 5.0)
 
 func _input(event: InputEvent) -> void:
-	
+	if Engine.is_editor_hint():
+		return
+	if get_viewport().is_input_handled():
+		return
+
 	if event is InputEventScreenTouch:
 		on_screen_touch(event)
-		
 	elif event is InputEventScreenDrag:
 		on_screen_drag(event)
 
 ## Called when the joystick is touched
 func on_screen_touch(event : InputEventScreenTouch) -> void:
-	var has_point := get_global_rect().has_point(event.position)
-	
-	if event.pressed and event_index == -1 and has_point:
-		event_index = event.index
-		touch_knob(event.position, event.index)
+	if joystick_mode == JoystickMode.DYNAMIC:
+		if event.pressed and event_index == -1:
+			global_position = event.position - size / 2.0
+			visible = true
+			event_index = event.index
+			touch_knob(event.position, event.index)
+		elif not event.pressed:
+			var was_ours := event.index == event_index
+			release_knob(event.index)
+			if was_ours:
+				visible = false
 	else:
-		release_knob(event.index)
-		
-	
+		var has_point := get_global_rect().has_point(event.position)
+		if event.pressed and event_index == -1 and has_point:
+			event_index = event.index
+			touch_knob(event.position, event.index)
+		else:
+			release_knob(event.index)
 
-## Called when the joystick is pressed and 
+
+## Called when the joystick is pressed and
 ## moves the knob to the current touch position
 func touch_knob(pos : Vector2, index : int) -> void:
-	if index == event_index: 
+	if index == event_index:
 		move_knob(pos)
 		is_pressing = true
 		on_press.emit()
 		get_viewport().set_input_as_handled()
 
-## Called when the joystick is released 
+## Called when the joystick is released
 ## and resets then input actions
 func release_knob(index : int) -> void:
 	if index == event_index:
@@ -211,7 +241,7 @@ func release_knob(index : int) -> void:
 func on_screen_drag(event : InputEventScreenDrag) -> void:
 	var center := size / 2.0
 	var dist := center.distance_to(knob_position)
-	
+
 	if event.index == event_index and is_pressing:
 		move_knob(event.position)
 		get_viewport().set_input_as_handled()
@@ -224,34 +254,34 @@ func move_knob(event_pos : Vector2) -> void:
 	var touch_pos := (event_pos - global_position) / scale
 	var distance := touch_pos.distance_to(center)
 	var angle := center.angle_to_point(touch_pos)
-	
+
 	if distance < base_radius:
 		knob_position = touch_pos
 	else:
 		knob_position.x = center.x + cos(angle) * base_radius
 		knob_position.y = center.y + sin(angle) * base_radius
-	
+
 	if distance > deadzone:
 		trigger_actions()
 	else:
 		reset_actions()
-	
+
 	queue_redraw()
 
-## Triggers all the left, right, up, and down actions 
+## Triggers all the left, right, up, and down actions
 ## based on the direction of the knob
 func trigger_actions() -> void:
 	if not use_input_actions: return
-	
+
 	var direction := get_direction().normalized()
-	
+
 	if direction.x < 0.0:
 		Input.action_release(action_right)
 		Input.action_press(action_left, -direction.x)
 	elif direction.x > 0.0:
 		Input.action_release(action_left)
 		Input.action_press(action_right, direction.x)
-	
+
 	if direction.y < 0.0:
 		Input.action_release(action_down)
 		Input.action_press(action_up, -direction.y)
@@ -266,31 +296,31 @@ func reset_actions() -> void:
 	Input.action_release(action_right)
 	Input.action_release(action_up)
 	Input.action_release(action_down)
-	
 
-## Returns a direction vector from the center of 
+
+## Returns a direction vector from the center of
 ## the joystick to the knob position
 func get_direction() -> Vector2:
 	var center := size / 2.0
 	var direction := center.direction_to(knob_position)
 	return direction
 
-## Returns the distance between the center 
+## Returns the distance between the center
 ## to the knob position
 func get_distance() -> float:
 	var center := size / 2.0
 	var distance := center.distance_to(knob_position)
-	
+
 	return distance
 
-## Returns the angle in radians between the 
+## Returns the angle in radians between the
 ## center position to the knob position
 func get_angle() -> float:
 	var center := size / 2.0
 	var angle := center.angle_to_point(knob_position)
 	return angle
 
-## Returns a value from 0 to 1 based how far the 
+## Returns a value from 0 to 1 based how far the
 ## knob position is from the center
 func get_factor() -> float:
 	var center := size / 2.0
